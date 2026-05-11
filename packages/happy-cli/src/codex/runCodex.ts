@@ -34,6 +34,7 @@ import { mapCodexMcpMessageToSessionEnvelopes, mapCodexProcessorMessageToSession
 import { resumeExistingThread } from './resumeExistingThread';
 import { emitReadyIfIdle } from './emitReadyIfIdle';
 import { normalizeCodexModelOverride } from './modelNormalization';
+import type { ReasoningEffort } from './codexAppServerTypes';
 
 /**
  * Extracts a human-readable error from a codex task_complete/turn_aborted event.
@@ -79,6 +80,7 @@ export async function runCodex(opts: {
     interface EnhancedMode {
         permissionMode: PermissionMode;
         model?: string;
+        effort?: ReasoningEffort;
     }
 
     //
@@ -207,12 +209,14 @@ export async function runCodex(opts: {
     const messageQueue = new MessageQueue2<EnhancedMode>((mode) => hashObject({
         permissionMode: mode.permissionMode,
         model: mode.model,
+        effort: mode.effort,
     }));
 
     // Track current overrides to apply per message
     // Use shared PermissionMode type from api/types for cross-agent compatibility
     let currentPermissionMode: import('@/api/types').PermissionMode | undefined = undefined;
     let currentModel: string | undefined = undefined;
+    let currentEffort: ReasoningEffort | undefined = undefined;
 
     // Valid Codex permission modes from remote messages. Matches the modes
     // the mobile UI exposes for Codex sessions (see modelModeOptions.ts:
@@ -228,6 +232,14 @@ export async function runCodex(opts: {
         'read-only',
         'safe-yolo',
         'yolo',
+    ];
+    const VALID_REASONING_EFFORTS: ReasoningEffort[] = [
+        'none',
+        'minimal',
+        'low',
+        'medium',
+        'high',
+        'xhigh',
     ];
 
     session.onUserMessage((message) => {
@@ -256,9 +268,29 @@ export async function runCodex(opts: {
             logger.debug(`[Codex] User message received with no model override, using current: ${currentModel || 'default'}`);
         }
 
+        // Resolve reasoning effort; explicit null resets to the configured default.
+        let messageEffort = currentEffort;
+        if (message.meta?.hasOwnProperty('effort')) {
+            const incoming = message.meta.effort;
+            if (incoming === null || incoming === undefined) {
+                messageEffort = undefined;
+                currentEffort = undefined;
+                logger.debug('[Codex] Reasoning effort updated from user message: reset to default');
+            } else if (typeof incoming === 'string' && VALID_REASONING_EFFORTS.includes(incoming as ReasoningEffort)) {
+                messageEffort = incoming as ReasoningEffort;
+                currentEffort = messageEffort;
+                logger.debug(`[Codex] Reasoning effort updated from user message: ${currentEffort}`);
+            } else {
+                logger.debug(`[Codex] Ignoring invalid reasoning effort from user message: ${String(incoming)}`);
+            }
+        } else {
+            logger.debug(`[Codex] User message received with no reasoning effort override, using current: ${currentEffort || 'default'}`);
+        }
+
         const enhancedMode: EnhancedMode = {
             permissionMode: messagePermissionMode || 'default',
             model: messageModel,
+            effort: messageEffort,
         };
         messageQueue.push(message.content.text, enhancedMode);
     });
@@ -701,6 +733,7 @@ export async function runCodex(opts: {
 
                 const result = await client.sendTurnAndWait(turnPrompt, {
                     model: message.mode.model,
+                    effort: message.mode.effort,
                     approvalPolicy: executionPolicy.approvalPolicy,
                     sandbox: executionPolicy.sandbox,
                 });

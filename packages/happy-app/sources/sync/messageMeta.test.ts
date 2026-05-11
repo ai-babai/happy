@@ -6,12 +6,14 @@ describe('resolveMessageModeMeta', () => {
         const meta = resolveMessageModeMeta({
             permissionMode: 'read-only',
             modelMode: 'gpt-5-high',
+            effortLevel: 'high',
             metadata: null,
         } as any);
 
         expect(meta).toEqual({
             permissionMode: 'read-only',
             model: 'gpt-5-high',
+            effort: 'high',
         });
     });
 
@@ -19,6 +21,7 @@ describe('resolveMessageModeMeta', () => {
         const meta = resolveMessageModeMeta({
             permissionMode: 'default',
             modelMode: null,
+            effortLevel: null,
             metadata: {
                 sandbox: { enabled: true },
             },
@@ -27,6 +30,7 @@ describe('resolveMessageModeMeta', () => {
         expect(meta).toEqual({
             permissionMode: 'bypassPermissions',
             model: null,
+            effort: null,
         });
     });
 
@@ -34,6 +38,7 @@ describe('resolveMessageModeMeta', () => {
         const meta = resolveMessageModeMeta({
             permissionMode: null,
             modelMode: 'default',
+            effortLevel: null,
             metadata: {
                 sandbox: null,
             },
@@ -42,6 +47,7 @@ describe('resolveMessageModeMeta', () => {
         expect(meta).toEqual({
             permissionMode: 'default',
             model: null,
+            effort: null,
         });
     });
 });

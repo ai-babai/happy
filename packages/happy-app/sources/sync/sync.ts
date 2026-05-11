@@ -469,7 +469,7 @@ class Sync {
             return;
         }
 
-        const { permissionMode, model } = resolveMessageModeMeta(session);
+        const { permissionMode, model, effort } = resolveMessageModeMeta(session);
         const { displayText, source = 'chat' } = options ?? {};
 
         // Generate local ID
@@ -505,6 +505,7 @@ class Sync {
                 sentFrom,
                 permissionMode,
                 model,
+                effort,
                 fallbackModel,
                 appendSystemPrompt: systemPrompt,
                 ...(displayText && { displayText }) // Add displayText if provided
