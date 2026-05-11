@@ -33,6 +33,7 @@ import { resolveCodexExecutionPolicy } from './executionPolicy';
 import { mapCodexMcpMessageToSessionEnvelopes, mapCodexProcessorMessageToSessionEnvelopes } from './utils/sessionProtocolMapper';
 import { resumeExistingThread } from './resumeExistingThread';
 import { emitReadyIfIdle } from './emitReadyIfIdle';
+import { normalizeCodexModelOverride } from './modelNormalization';
 
 /**
  * Extracts a human-readable error from a codex task_complete/turn_aborted event.
@@ -248,7 +249,7 @@ export async function runCodex(opts: {
         // Resolve model; explicit null resets to default (undefined)
         let messageModel = currentModel;
         if (message.meta?.hasOwnProperty('model')) {
-            messageModel = message.meta.model || undefined;
+            messageModel = normalizeCodexModelOverride(message.meta.model || undefined);
             currentModel = messageModel;
             logger.debug(`[Codex] Model updated from user message: ${messageModel || 'reset to default'}`);
         } else {
