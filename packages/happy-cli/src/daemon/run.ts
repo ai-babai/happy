@@ -21,6 +21,7 @@ import { cleanupDaemonState, isDaemonRunningCurrentlyInstalledHappyVersion, stop
 import { startDaemonControlServer } from './controlServer';
 import { statSync } from 'fs';
 import { join } from 'path';
+import { execFileSync } from 'child_process';
 import { projectPath } from '@/projectPath';
 import { getTmuxUtilities, isTmuxAvailable, parseTmuxSessionIdentifier, formatTmuxSessionIdentifier } from '@/utils/tmux';
 import { expandEnvironmentVariables } from '@/utils/expandEnvVars';
@@ -44,6 +45,35 @@ export const initialMachineMetadata: MachineMetadata = {
   cliAvailability: detectCLIAvailability(),
   resumeSupport: { ...detectResumeSupport(), rpcAvailable: true },
 };
+
+function readLoginShellEnvironment(): NodeJS.ProcessEnv {
+  const shell = process.env.SHELL;
+  if (!shell || !shell.startsWith('/')) {
+    return {};
+  }
+
+  try {
+    const output = execFileSync(shell, ['-lc', 'env -0'], {
+      encoding: 'buffer',
+      env: process.env,
+      timeout: 5_000,
+      stdio: ['ignore', 'pipe', 'ignore'],
+    });
+
+    const env: NodeJS.ProcessEnv = {};
+    for (const entry of output.toString('utf8').split('\0')) {
+      if (!entry) continue;
+      const separator = entry.indexOf('=');
+      if (separator <= 0) continue;
+      env[entry.slice(0, separator)] = entry.slice(separator + 1);
+    }
+    logger.debug(`[DAEMON RUN] Loaded ${Object.keys(env).length} variables from login shell environment`);
+    return env;
+  } catch (error) {
+    logger.debug(`[DAEMON RUN] Failed to load login shell environment: ${error instanceof Error ? error.message : String(error)}`);
+    return {};
+  }
+}
 
 export async function startDaemon(): Promise<void> {
   // We don't have cleanup function at the time of server construction
@@ -238,6 +268,11 @@ export async function startDaemon(): Promise<void> {
       }
     };
 
+    const daemonSpawnBaseEnv: NodeJS.ProcessEnv = {
+      ...readLoginShellEnvironment(),
+      ...process.env,
+    };
+
     // Spawn a new session (sessionId reserved for future --resume functionality)
     const spawnSession = async (options: SpawnSessionOptions): Promise<SpawnSessionResult> => {
       logger.debugLargeJson('[DAEMON RUN] Spawning session', options);
@@ -320,7 +355,7 @@ export async function startDaemon(): Promise<void> {
         // Expand ${VAR} references from daemon's process.env
         // This ensures variable substitution works in both tmux and non-tmux modes
         // Example: ANTHROPIC_AUTH_TOKEN="${Z_AI_AUTH_TOKEN}" → ANTHROPIC_AUTH_TOKEN="sk-real-key"
-        extraEnv = expandEnvironmentVariables(extraEnv, process.env);
+        extraEnv = expandEnvironmentVariables(extraEnv, daemonSpawnBaseEnv);
         logger.debug(`[DAEMON RUN] After variable expansion: ${Object.keys(extraEnv).join(', ')}`);
 
         // Fail fast if any passed-through environment variable still contains an
@@ -393,7 +428,7 @@ export async function startDaemon(): Promise<void> {
           const tmuxEnv: Record<string, string> = {};
 
           // Add all daemon environment variables (filtering out undefined)
-          for (const [key, value] of Object.entries(process.env)) {
+          for (const [key, value] of Object.entries(daemonSpawnBaseEnv)) {
             if (value !== undefined) {
               tmuxEnv[key] = value;
             }
@@ -498,7 +533,7 @@ export async function startDaemon(): Promise<void> {
             args,
             cwd: directory,
             env: {
-              ...process.env,
+              ...daemonSpawnBaseEnv,
               ...extraEnv
             },
             directoryCreated,
@@ -667,7 +702,7 @@ export async function startDaemon(): Promise<void> {
           args: launch.args,
           cwd: launch.cwd,
           env: {
-            ...process.env,
+            ...daemonSpawnBaseEnv,
             HAPPY_RECONNECT_SESSION_ID: happySessionId,
             HAPPY_RECONNECT_ENCRYPTION_KEY: encodeBase64(tracked.encryption.encryptionKey),
             HAPPY_RECONNECT_ENCRYPTION_VARIANT: tracked.encryption.encryptionVariant,
